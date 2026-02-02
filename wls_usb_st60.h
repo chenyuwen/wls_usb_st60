@@ -1,0 +1,270 @@
+#ifndef __WLS_USB_ST60_H__
+#define __WLS_USB_ST60_H__
+
+#include <linux/err.h>
+#include <linux/i2c.h>
+#include <linux/interrupt.h>
+#include <linux/kernel.h>
+#include <linux/module.h>
+#include <linux/platform_device.h>
+#include <linux/regmap.h>
+#include <linux/slab.h>
+#include <linux/pinctrl/consumer.h>
+#include <linux/usb/role.h>
+#include <linux/extcon.h>
+#include <linux/extcon-provider.h>
+
+#ifdef CONFIG_DEBUG_FS
+#include <linux/debugfs.h>
+#include <linux/seq_file.h>
+#endif
+
+/* CHIP_ID */
+#define ST60_REG_ID_1 (0x0)
+#define ST60_ID_1_MAJOR_REV_SHIFT (3)
+#define ST60_ID_1_MAJOR_REV_MASK (0x1F << 3)
+#define ST60_ID_1_MINOR_REV_SHIFT (0)
+#define ST60_ID_1_MINOR_REV_MASK (0x7 << 0)
+
+#define ST60_MAJOR_REV (0xC)
+
+/* RF_PATH */
+#define ST60_REG_TX_MOD60G_ALC (0xF)
+#define ST60_TX_MOD60G_ALC_MANUAL_MOD60G_ON_SHIFT (7)
+#define ST60_TX_MOD60G_ALC_MANUAL_MOD60G_ON_MASK (1 << 7)
+#define ST60_TX_MOD60G_ALC_MOD60G_ALC_PUP_SHIFT (6)
+#define ST60_TX_MOD60G_ALC_MOD60G_ALC_PUP_MASK (1 << 6)
+#define ST60_TX_MOD60G_VREF_MOD60G_LOW_SHIFT (0)
+#define ST60_TX_MOD60G_VREF_MOD60G_LOW_MASK (0x3F << 0)
+
+/* GPIO */
+#define ST60_REG_GPIO_DAT_VAL (0x3C)
+#define ST60_REG_GPIO_DAT_SC (0x3D)
+#define ST60_REG_GPIO0_CTRL (0x3E)
+#define ST60_REG_GPIO1_CTRL (0x3F)
+#define ST60_REG_GPIO2_CTRL (0x40)
+#define ST60_REG_GPIO3_CTRL (0x41)
+#define ST60_REG_RF_EN_CTRL (0x44)
+
+/* TEMP */
+#define ST60_REG_TEMP_SENS_CTRL0 (0x51)
+#define ST60_REG_TEMP_SENS_CTRL1 (0x52)
+#define ST60_REG_TEMP_SENS_CTRL3 (0x54)
+#define ST60_REG_TEMP_DATA (0x57)
+#define ST60_REG_TEMP_DATA_PRV (0x58)
+
+/* POUT_CAL */
+#define ST60_REG_PWR_TEMP_COMP_CTRL (0x5C)
+
+/* RESET */
+#define ST60_REG_MAIN_RESET (0x86)
+#define ST60_MAIN_RESET_LINK_RESET_SHIFT (1)
+#define ST60_MAIN_RESET_LINK_RESET_MASK (1 << 1)
+#define ST60_MAIN_RESET_SW_RESET_SHIFT (0)
+#define ST60_MAIN_RESET_SW_RESET_MASK (1 << 0)
+
+#define ST60_SLEEP_TIME_TO_MS(sleep_timer) ((sleep_timer + 5) * 10)
+
+#define ST60_REG_RST_SPARE1 (0x89)
+#define ST60_RST_SPARE1_RST_SPARE1_RW_76_SHIFT (6)
+#define ST60_RST_SPARE1_RST_SPARE1_RW_76_MASK (3 << 6)
+
+/* RF_LINK */
+#define ST60_REG_CFG_LOCAL_ID1 (0x8A)
+#define ST60_CFG_LOCAL_ID1_LOCAL_ID_DIRECTION_SHIFT (5)
+#define ST60_CFG_LOCAL_ID1_LOCAL_ID_DIRECTION_MASK (0x7 << 5)
+#define ST60_CFG_LOCAL_ID1_LOCAL_ID_PROTOCOL_SHIFT (0)
+#define ST60_CFG_LOCAL_ID1_LOCAL_ID_PROTOCOL_MASK (0x1F << 0)
+
+#define ST60_REG_CFG_PARTNER_ID1 (0x8B)
+#define ST60_CFG_PARTNER_ID1_PARTNER_ID_DIRECTION_SHIFT (5)
+#define ST60_CFG_PARTNER_ID1_PARTNER_ID_DIRECTION_MASK (0x7 << 5)
+#define ST60_CFG_PARTNER_ID1_PARTNER_ID_PROTOCOL_SHIFT (0)
+#define ST60_CFG_PARTNER_ID1_PARTNER_ID_PROTOCOL_MASK (0x1F << 0)
+
+enum st60_id_protocol {
+	ST60_IDP_SINGLE_DIRECTION_GPIO = 0x2,
+	ST60_IDP_EUSB2_DSPp_EUSB2_USPh = 0x6,
+	ST60_IDP_EUSB2_DSPr_EUSB2_USPr = 0x7,
+	/*TODO:*/
+};
+
+enum st60_id_direction {
+	ST60_IDD_SLAVE_SINK_DOWNSTEAM = 0x0,
+	ST60_IDD_MASTER_SOURCE_UPSTREAM = 0x1,
+};
+
+#define ST60_REG_TUNNELING_CMD (0x8C)
+#define ST60_TUNNELING_CMD_TUNNELING_CMD_SHIFT (0)
+#define ST60_TUNNELING_CMD_TUNNELING_CMD_MASK (1 << 0)
+
+#define ST60_REG_LOW_POWER_CMD (0x8D)
+#define ST60_LOW_POWER_CMD_LOW_POWER_CMD_SHIFT (0)
+#define ST60_LOW_POWER_CMD_LOW_POWER_CMD_MASK (1 << 0)
+
+#define ST60_REG_CFG_LOCAL_ID2 (0x8E)
+#define ST60_CFG_LOCAL_ID2_LOCAL_ID_OTA_SHIFT (4)
+#define ST60_CFG_LOCAL_ID2_LOCAL_ID_OTA_MASK (0x1 << 4)
+#define ST60_CFG_LOCAL_ID2_LOCAL_ID_DISCOVERY_SHIFT (0)
+#define ST60_CFG_LOCAL_ID2_LOCAL_ID_DISCOVERY_MASK (0x1 << 0)
+
+#define ST60_REG_CFG_PARTNER_ID2 (0x92)
+#define ST60_CFG_PARTNER_ID2_PARTNER_ID_OTA_SHIFT (4)
+#define ST60_CFG_PARTNER_ID2_PARTNER_ID_OTA_MASK (0x1 << 4)
+#define ST60_CFG_PARTNER_ID2_PARTNER_ID_DISCOVERY_SHIFT (0)
+#define ST60_CFG_PARTNER_ID2_PARTNER_ID_DISCOVERY_MASK (0x1 << 0)
+
+enum st60_id_ota {
+	ST60_IDO_LOCAL,
+	ST60_IDO_REMOTE,
+};
+
+enum st60_id_discovery {
+	ST60_IDD_FULL_DETECTION,
+	ST60_IDD_PASSIVE_DETECTION,
+};
+
+#define ST60_REG_RF_LINK_STATUS (0x96)
+#define ST60_RF_LINK_STATUS_FSM_STATE_SHIFT 1
+#define ST60_RF_LINK_STATUS_FSM_STATE_MASK (0x7 << 1)
+#define ST60_RF_LINK_STATUS_LINK_STATE_SHIFT 0
+#define ST60_RF_LINK_STATUS_LINK_STATE_MASK (0x1 << 0)
+
+enum st60_fsm_state {
+	ST60_FSMS_RESET = 0,
+	ST60_FSMS_RF_IDLE = 0x1,
+	ST60_FSMS_RF_DETECT = 0x2,
+	ST60_FSMS_LOW_POWER = 0x4,
+	ST60_FSMS_TUNNELING = 0x5,
+};
+
+#define ST60_REG_POWER_CTRL1 (0x98)
+#define ST60_POWER_CTRL1_SLEEP_EN_SHIFT (0)
+#define ST60_POWER_CTRL1_SLEEP_EN_MASK (1 << 0)
+
+/* RFDET_LOW_POWER */
+#define ST60_REG_WATCHDOG_TIMER (0xA3)
+#define ST60_REG_SLEEP_TIMER (0xA4)
+#define ST60_REG_DISCO_SPARE1 (0xA5)
+#define ST60_DISCO_SPARE1_DISCO_SPARE1_RW_2_SHIFT (2)
+#define ST60_DISCO_SPARE1_DISCO_SPARE1_RW_2_MASK (1 << 2)
+
+/* RRA */
+#define ST60_REG_RMT_DATA_WR (0xA7)
+#define ST60_REG_RMT_ADDR (0xA8)
+#define ST60_REG_RMT_CTRL (0xA9)
+#define ST60_REG_RMT_STATUS (0xAA)
+#define ST60_RMT_STATUS_REMOTE_BUSY_SHIFT (0)
+#define ST60_RMT_STATUS_REMOTE_BUSY_MASK (1 << 0)
+#define ST60_REG_RMT_DATA_RD (0xAB)
+#define ST60_REG_NOTEPAD0 (0xAC)
+#define ST60_REG_NOTEPAD1 (0xAD)
+#define ST60_REG_NOTEPAD2 (0xAE)
+#define ST60_REG_NOTEPAD3 (0xAF)
+#define ST60_REG_NOTEPAD4 (0xB0)
+#define ST60_REG_NOTEPAD5 (0xB1)
+#define ST60_REG_NOTEPAD6 (0xB2)
+#define ST60_REG_NOTEPAD7 (0xB3)
+
+/* ABB_FTC */
+#define ST60_REG_ABB_FTC_DC (0xB9)
+#define ST60_REG_ABB_FTC_CW0 (0xBA)
+#define ST60_REG_ABB_FTC_CW1 (0xBB)
+
+/* ABB_DCD */
+#define ST60_REG_ABB_DCC_DC2 (0xBF)
+#define ST60_ABB_DCC_DC2_MINOR_REV_2_SHIFT (0)
+#define ST60_ABB_DCC_DC2_MINOR_REV_2_MASK (0x3 << 0)
+
+/* INTERRUPTS */
+#define ST60_REG_INT_EVENT1 (0xE2)
+#define ST60_REG_INT_EVENT2 (0xE3)
+#define ST60_REG_INT_EVENT3 (0xE4)
+#define ST60_REG_INT_MASK1 (0xE5)
+#define ST60_REG_INT_MASK2 (0xE6)
+#define ST60_REG_INT_MASK3 (0xE7)
+#define ST60_REG_INT_CLEAR1 (0xE8)
+#define ST60_REG_INT_CLEAR2 (0xE9)
+#define ST60_REG_INT_CLEAR3 (0xEA)
+#define ST60_REG_FAILED_ATTEMPT_CLR (0xEE)
+#define ST60_REG_FAILED_ATTEMPT (0xEF)
+
+enum st60_int_event1 {
+	ST60_INT1_EVT_LINK_DISABLED_MASK = 1 << 1,
+	ST60_INT1_EVT_RF_DETECT_ERROR_MASK = 1 << 2,
+	ST60_INT1_EVT_RMT_DONE_MASK = 1 << 3,
+	ST60_INT1_EVT_LOW_POWER_ERROR_MASK = 1 << 4,
+	ST60_INT1_EVT_LINK_ENABLED_MASK = 1 << 5,
+	ST60_INT1_EVT_NOTEPAD_RD_MASK = 1 << 6,
+	ST60_INT1_EVT_NOTEPAD_WR_MASK = 1 << 7,
+};
+
+enum st60_int_event2 {
+	ST60_INT2_RSSI_ERROR_MASK = 1 << 0,
+	ST60_INT2_VCO_CAL_ERROR_MASK = 1 << 2,
+	ST60_INT2_TSSI_COMPLETE_MASK = 1 << 3,
+	ST60_INT2_RSSI_COMPLETE_MASK = 1 << 4,
+	ST60_INT2_EVT_LOW_POWER_MASK = 1 << 5,
+	ST60_INT2_EVT_TUNNELING_MASK = 1 << 6,
+	ST60_INT2_EVT_TEMP_ERROR_MASK = 1 << 7,
+};
+
+enum st60_int_event3 {
+	ST60_INT3_EVT_PWR_COMP_ERROR_MASK = 1 << 1,
+};
+
+/* TUNNEL */
+#define ST60_REG_LOW_SPEED_CONFIG (0xF0)
+#define ST60_LOW_SPEED_CONFIG_EXIT_CONTROL_SHIFT (5)
+#define ST60_LOW_SPEED_CONFIG_EXIT_CONTROL_MASK (1 << 5)
+#define ST60_LOW_SPEED_CONFIG_RESUME_FROM_SUSPEND_SHIFT (4)
+#define ST60_LOW_SPEED_CONFIG_RESUME_FROM_SUSPEND_MASK (1 << 4)
+#define ST60_LOW_SPEED_CONFIG_LOW_SPEED_SETTINGS_SHIFT (2)
+#define ST60_LOW_SPEED_CONFIG_LOW_SPEED_SETTINGS_MASK (0x3 << 2)
+#define ST60_LOW_SPEED_CONFIG_SWITCH_GPIO_SHIFT (0)
+#define ST60_LOW_SPEED_CONFIG_SWITCH_GPIO_MASK (1 << 0)
+#define ST60_REG_EUSB2_CONFIG (0xF6)
+#define ST60_REG_TUNNELING_STATUS2 (0xF8)
+#define ST60_REG_TUNNELING_TEST (0xF9)
+
+/* EXTENDED */
+#define ST60_REG_EXTENDED_CTRL_ADDR (0xFA)
+#define ST60_REG_EXTENDED_CTRL_DATA (0xFB)
+
+#define ST60_REG_ADDR_END (0xFB)
+
+/* EXT_CTRL_3 */
+#define ST60_REG_EXT_CTRL_3 (0x3)
+#define ST60_EXT_CTRL_3_HL_WDG_SENS_SHIFT (1)
+#define ST60_EXT_CTRL_3_HL_WDG_SENS_MASK (0x1 << 1)
+
+struct wls_usb_st60 {
+	struct device *dev;
+	struct i2c_client *i2c;
+	struct regmap *regmap;
+
+	int irq;
+
+	struct usb_role_switch *usb_role_sw;
+	struct extcon_dev *edev;
+
+	struct mutex remote_mutex;
+	struct mutex mutex;
+	struct delayed_work link_status_work;
+
+	struct pinctrl *pinctrl;
+	struct pinctrl_state *pins_enable;
+	struct pinctrl_state *pins_disable;
+
+	unsigned int is_enabled;
+	unsigned int force_reconfig;
+	unsigned int is_set_usb_mode;
+
+#ifdef CONFIG_DEBUG_FS
+	struct dentry *debugfs_root;
+	unsigned int address;
+	unsigned int remote_address;
+#endif
+};
+
+#endif /*__WLS_USB_ST60_H__*/
